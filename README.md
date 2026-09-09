@@ -53,6 +53,7 @@ Categories:
 
 - `zombie` — defunct (stat `Z`) processes; their parent is nudged (SIGCHLD) to reap them
 - `lsp` — orphaned language servers (PPID 1): leaked serena / pyright / typescript / kotlin LSPs
+- `orphan-tail` — `tail -f` / `tail -F` with PPID 1 whose stdout pipe consumer is confirmed gone in the kernel
 - `gradle` — idle Gradle / Kotlin daemon JVMs (CPU < 1%); manual cleanup only, because active builds can briefly look idle
 - `codex` — OpenAI Codex CLI processes that are orphaned (PPID 1) or ≥ 3 days old
 - `claude` — Claude Code CLI processes that are orphaned (PPID 1) or ≥ 3 days old
@@ -83,7 +84,7 @@ before termination unless `--yes` is explicitly passed.
 
 Run a periodic background cleanup so leaks never accumulate. Installed as a
 macOS LaunchAgent (`com.example.psk-daemon`), it runs the safe set
-(`zombie,lsp`) every 30 minutes and at login/boot. `gradle`, `codex`, and
+(`zombie,lsp,orphan-tail`) every 30 minutes and at login/boot. `gradle`, `codex`, and
 `claude` are intentionally excluded from daemon termination by default. The
 daemon may report clearly stale AI candidates in the log, but cleanup stays
 manual via `psk stale-ai` so the user can confirm first.
@@ -99,10 +100,17 @@ tail -n 20 ~/Library/Logs/psk-daemon.log
 
 # run standalone (no launchd):
 psk daemon --once                          # one cycle, then exit
-psk daemon --interval 1800 -c zombie,lsp
+psk daemon --interval 1800 -c zombie,lsp,orphan-tail
+psk kill -c orphan-tail --dry-run          # verify disconnected stdout pipes
 psk kill -c gradle --dry-run               # inspect idle Gradle/Kotlin daemon candidates manually
 psk daemon --no-check-stale-ai             # disable codex/claude stale reporting
 ```
+
+`orphan-tail` never kills on PPID 1 alone. Using macOS `libproc`, it checks the real process name and
+parent PID, and cleans up automatically only when stdout is a write pipe with no peer at EOF.
+Pipes with a remaining consumer, files, terminals, `/dev/null`, failed lookups and unsupported OSes are protected.
+It re-checks the start time, pipe identity and connection state right before SIGTERM/SIGKILL.
+The option parser does not interpret anything after `--` or the first file name; unsupported options are excluded.
 
 Configure via env before install: `PSK_DAEMON_INTERVAL` (seconds),
 `PSK_DAEMON_CATEGORIES` (comma-separated).

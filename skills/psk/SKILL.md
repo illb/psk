@@ -34,6 +34,7 @@ session invoking it.
 |----------|---------------------------------------------------------------------|--------|
 | `zombie` | Defunct (stat `Z`) processes; parent is nudged (SIGCHLD) to reap them | safe |
 | `lsp`    | Orphaned language servers (PPID 1): leaked serena/pyright/ts/kotlin  | safe |
+| `orphan-tail` | PPID 1 follow-mode tail whose stdout pipe has no peer + EOF, confirmed in the kernel | verified auto |
 | `gradle` | Idle Gradle / Kotlin daemon JVMs (CPU < 1%)                  | manual |
 | `codex`  | OpenAI Codex CLI processes that are orphaned (PPID 1) or ≥ 3 days old | orphan/stale only |
 | `claude` | Claude Code CLI processes that are orphaned (PPID 1) or ≥ 3 days old  | orphan/stale only |
@@ -48,7 +49,7 @@ and asks before terminating unless the user explicitly approved `--yes`.
 
 ## Cleanup daemon
 
-A LaunchAgent (`com.example.psk-daemon`) runs the always-safe set (`zombie,lsp`)
+A LaunchAgent (`com.example.psk-daemon`) runs the verified cleanup set (`zombie,lsp,orphan-tail`)
 every 30 minutes and at login/boot. `gradle` is manual-only by default because
 active builds can briefly look idle while tasks hand off between daemon JVMs.
 
@@ -71,6 +72,9 @@ termination stays manual so the user can confirm first.
 - The always-safe set (`zombie`, `lsp`) is low-risk and may be run with `-y`.
 - For `gradle`, preview with `psk kill -c gradle --dry-run` and avoid daemon
   auto-kill unless the candidates are clearly idle.
+- Check `orphan-tail` first with `psk kill -c orphan-tail --dry-run`.
+  It never kills on PPID 1 alone; it confirms in the macOS kernel that the stdout pipe has no peer and is at EOF.
+  Connected consumers, files, terminals, `/dev/null` and failed lookups are protected, and it re-checks right before SIGTERM/SIGKILL.
 - For `codex` / `claude`, show the dry-run, explain what will be killed, and get
   user approval before terminating — do not pass `-y` blindly.
 - Prefer `psk stale-ai --dry-run` before asking the user to approve stale
