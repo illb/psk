@@ -1,5 +1,7 @@
 """
 Prompt utility functions using prompt_toolkit
+
+Process selection uses its own screen because it needs detail view, filtering and paging that the standard select_multiple lacks.
 """
 from typing import List, Optional, Any
 from prompt_toolkit import Application
