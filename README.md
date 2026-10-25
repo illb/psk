@@ -55,6 +55,9 @@ Categories:
 - `lsp` — orphaned language servers (PPID 1): leaked serena / pyright / typescript / kotlin LSPs
 - `orphan-tail` — `tail -f` / `tail -F` with PPID 1 whose stdout pipe consumer is confirmed gone in the kernel
 - `gradle` — idle Gradle / Kotlin daemon JVMs (CPU < 1%); manual cleanup only, because active builds can briefly look idle
+- `gradle-idle` — Gradle / Kotlin daemon JVMs with no build-level CPU use for 1h+. Cumulative CPU time is
+  compared across runs (`~/.local/state/psk/gradle-idle.json`), so a daemon matches only after two observations
+  an hour apart; active build trees stay protected
 - `codex` — OpenAI Codex CLI processes that are orphaned (PPID 1) or ≥ 3 days old
 - `claude` — Claude Code CLI processes that are orphaned (PPID 1) or ≥ 3 days old
 
@@ -83,9 +86,9 @@ before termination unless `--yes` is explicitly passed.
 ## Cleanup daemon (`psk daemon`)
 
 Run a periodic background cleanup so leaks never accumulate. Installed as a
-macOS LaunchAgent (`com.example.psk-daemon`), it runs the safe set
-(`zombie,lsp,orphan-tail`) every 30 minutes and at login/boot. `gradle`, `codex`, and
-`claude` are intentionally excluded from daemon termination by default. The
+macOS LaunchAgent (`com.example.psk-daemon`), it runs
+`zombie,lsp,orphan-tail,gradle-idle` every 30 minutes and at login/boot. The snapshot-based
+`gradle`, `codex`, and `claude` are intentionally excluded from daemon termination by default. The
 daemon may report clearly stale AI candidates in the log, but cleanup stays
 manual via `psk stale-ai` so the user can confirm first.
 
@@ -100,7 +103,8 @@ tail -n 20 ~/Library/Logs/psk-daemon.log
 
 # run standalone (no launchd):
 psk daemon --once                          # one cycle, then exit
-psk daemon --interval 1800 -c zombie,lsp,orphan-tail
+psk daemon --interval 1800 -c zombie,lsp,orphan-tail,gradle-idle
+psk kill -c gradle-idle --dry-run          # daemons idle 1h+ by cross-run CPU time
 psk kill -c orphan-tail --dry-run          # verify disconnected stdout pipes
 psk kill -c gradle --dry-run               # inspect idle Gradle/Kotlin daemon candidates manually
 psk daemon --no-check-stale-ai             # disable codex/claude stale reporting
@@ -114,6 +118,25 @@ The option parser does not interpret anything after `--` or the first file name;
 
 Configure via env before install: `PSK_DAEMON_INTERVAL` (seconds),
 `PSK_DAEMON_CATEGORIES` (comma-separated).
+
+### Daemon kill audit log
+
+- Default path: `~/Library/Logs/psk-daemon.log`. Change it with `--log`.
+- The JSON after `audit` records the actor PID, target PID/PPID, category, executable name,
+  known Gradle/Kotlin JVM role, signal, and the attempted/sent/failed/deferred-on-recheck result.
+  Command arguments and environment variables are not stored, to avoid leaking credentials.
+- `observed` is whether the PID was still alive after the signal; it is not proof of the OS-level cause of exit.
+- `cycle-start` and `cycle-end` are linked by the same `cycle_id`. The `signals` in the completion record are
+  the actual counts of attempted/sent/failed signals. A cycle without a completion record is treated as interrupted.
+- `gradle-decision` records, for each Gradle/Kotlin PID known at scan time, whether it was selected, its active category and `idle_seconds`.
+  Entries excluded by build-tree protection also record `protected` and `active-gradle-build`.
+  Each record is the judgment for that snapshot; it proves nothing about PIDs created later or past interruptions.
+- If writing the audit file fails, cleanup stops. No signal is sent before its attempt record is written.
+- `killed` is the number of ordinary processes gone after the kill signal. Zombies are not included.
+  `reap_signals` is the number of SIGCHLD signals actually sent to parents, not the number of zombies reaped.
+- Only daemon signals are audited in this file. Manual CLI runs and kills by other tools are not included.
+- The file is append-only for now. There is no size/age rotation, retention limit or automatic deletion.
+  launchd's `.out` stores a duplicate of the same output, and `.err` is not rotated automatically either.
 
 ## Global skill
 
