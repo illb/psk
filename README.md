@@ -126,6 +126,36 @@ psk kill -c gradle --dry-run               # inspect idle Gradle/Kotlin daemon c
 psk daemon --no-check-stale-ai             # disable codex/claude stale reporting
 ```
 
+### Policy hooks (`~/.config/psk/hooks.json`)
+
+Personal policies live outside psk as hook commands. The daemon runs each hook on its own
+interval (`event: tick`) and after any kill (`event: post-kill`, with the killed PIDs); a hook
+reads a JSON payload on stdin and prints `{"targets": [{"pid": …, "reason": …}]}`. psk refuses
+itself and its ancestors, other users' processes and `claude`/`codex`/`tmux`/`launchd`, then
+sends SIGTERM → SIGKILL and writes `hook-target`/`signal`/`observed` audit records.
+`--hooks ''` disables hooks.
+
+`hooks/gradle_lock_stall.py` frees the shared Gradle lock (`/tmp/app-gradle.lock`)
+when the holding build stopped making progress while others wait:
+
+- tick: the holder's build (gradle client, its daemon found over the client's TCP connection,
+  the daemon's workers) used under `active-cpu-seconds` CPU for `idle-minutes`, someone waits,
+  and the holder is orphaned (PPID 1) or held the lock `max-hold-minutes` → the gradle client
+  is killed; the daemon cancels the build, `lockf` exits and the lock frees. A holder is never
+  picked on first sight.
+- post-kill: when a killed process (for example a `gradle-stuck` daemon) belonged to a holder's
+  build and the holder still holds the lock `release-wait-seconds` later → the holder and its
+  remaining descendants are killed. Lock files are never removed.
+
+```json
+{"hooks": [{"name": "gradle-lock-stall",
+  "command": ["~/src/psk/.venv/bin/python", "-I",
+              "~/src/psk/hooks/gradle_lock_stall.py"],
+  "interval-seconds": 120, "timeout-seconds": 60,
+  "settings": {"locks": ["/tmp/app-gradle.lock"], "idle-minutes": 10,
+               "max-hold-minutes": 30, "active-cpu-seconds": 2, "release-wait-seconds": 15}}]}
+```
+
 `orphan-tail` never kills on PPID 1 alone. Using macOS `libproc`, it checks the real process name and
 parent PID, and cleans up automatically only when stdout is a write pipe with no peer at EOF.
 Pipes with a remaining consumer, files, terminals, `/dev/null`, failed lookups and unsupported OSes are protected.
