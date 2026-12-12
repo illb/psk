@@ -29,9 +29,11 @@ _START_TOLERANCE_SECONDS = 5
 
 
 class IdleTracker:
-    def __init__(self, path: str = DEFAULT_STATE_PATH, clock: Callable[[], float] = time.time):
+    def __init__(self, path: str = DEFAULT_STATE_PATH, clock: Callable[[], float] = time.time,
+                 persist: bool = True):
         self.path = Path(path).expanduser()
         self.clock = clock
+        self.persist = persist
 
     def _load(self) -> dict:
         try:
@@ -74,4 +76,5 @@ class IdleTracker:
             current[str(proc.pid)] = {
                 "start": start, "cpu": proc.cpu_time_seconds, "seen": now, "since": since,
             }
-        self._save(current)
+        if self.persist:
+            self._save(current)

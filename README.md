@@ -164,6 +164,20 @@ cycle of one).
   `.venv/bin/python -I hooks/lock_deadlock.py resolve <id>`, which re-detects and kills the victim
   only while the same cycle is there. `kill` kills it on confirmation.
 
+`hooks/memory_pressure.py` watches system memory every tick and keeps the latest reading in
+`~/.local/state/psk/memory-pressure.json` (level, kernel pressure level, free %, swap GB, the
+largest processes while under pressure).
+
+- level: `critical` when the kernel level is 4, free ≤ `critical.free-percent` (10) or swap ≥
+  `critical.swap-gb` (32); `warn` when the kernel level is 2, free ≤ `warn.free-percent` (20) or
+  swap ≥ `warn.swap-gb` (16). A level held for `confirm-ticks` (2) is confirmed.
+- confirmed: a `hook-notice` audit record and a macOS notification with free %, swap and the
+  largest processes by footprint (system processes are named as restartable only with sudo);
+  again on escalation or every `renotify-minutes` (60), and once on recovery.
+- `action: kill` (default): Gradle daemons outside a gradle client tree whose daemon log shows no
+  running build and no app child, and Kotlin compile daemons that used under
+  `kotlin-active-cpu-seconds` (5) per tick, each seen idle on two ticks in a row. `notify` only reports.
+
 Hooks may also print `"notices": [{…}]`; psk audits each as `hook-notice`.
 
 ```json
@@ -178,7 +192,13 @@ Hooks may also print `"notices": [{…}]`; psk audits each as `hook-notice`.
               "~/src/psk/hooks/lock_deadlock.py"],
   "interval-seconds": 120,
   "settings": {"locks": ["/tmp/app-gradle.lock", "/tmp/docker-build.lock"],
-               "deadlock-action": "notify"}}]}
+               "deadlock-action": "notify"}},
+           {"name": "memory-pressure",
+  "command": ["~/src/psk/.venv/bin/python", "-I",
+              "~/src/psk/hooks/memory_pressure.py"],
+  "interval-seconds": 60,
+  "settings": {"action": "kill", "warn": {"free-percent": 20, "swap-gb": 16},
+               "critical": {"free-percent": 10, "swap-gb": 32}}}]}
 ```
 
 `orphan-tail` never kills on PPID 1 alone. Using macOS `libproc`, it checks the real process name and

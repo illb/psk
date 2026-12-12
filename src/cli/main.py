@@ -97,7 +97,8 @@ def kill(
     if category:
         keys = [k.strip() for k in category.split(",") if k.strip()]
 
-    CategoryKiller(idle_tracker=IdleTracker()).run(
+    # The daemon owns idle.json; a manual run's short window would reset idle daemons to active.
+    CategoryKiller(idle_tracker=IdleTracker(persist=False)).run(
         category_keys_selected=keys,
         assume_yes=yes,
         dry_run=dry_run,

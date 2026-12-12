@@ -77,6 +77,10 @@ audits a `hook-notice` and posts a macOS notification with both owners; it kills
 default — the user runs the printed
 `~/src/psk/.venv/bin/python -I ~/src/psk/hooks/lock_deadlock.py resolve <id>`,
 which re-detects and kills only the one waiter in the busier lock's tree.
+`memory-pressure` (every 1 min) records free %, swap and the kernel pressure level in
+`~/.local/state/psk/memory-pressure.json`; a warn/critical level held two ticks posts a macOS
+notification with the largest processes and (default `action: kill`) kills Gradle daemons not
+running a build and Kotlin daemons not compiling; recovery is notified once.
 Audit: `grep '"hook"' ~/Library/Logs/psk-daemon.log`. Details: README "Policy hooks".
 
 The daemon deliberately does NOT auto-terminate `codex` / `claude`. It may log
