@@ -47,8 +47,9 @@ _console = None
 def _get_console():
     global _console
     if _console is None:
-        from rich.console import Console
-        _console = Console()
+        from .console import make_console
+
+        _console = make_console()
     return _console
 
 
