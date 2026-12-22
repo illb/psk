@@ -71,13 +71,13 @@ def lock_fds(lock: str) -> Set[int]:
 
 def daemon_of(client: int) -> Optional[int]:
     """The daemon the client talks to: the local listener on the far end of its TCP connection."""
-    out = subprocess.run(["lsof", "-a", "-p", str(client), "-iTCP", "-sTCP:ESTABLISHED", "-Fn", "-P"],
+    out = subprocess.run(["lsof", "-n", "-a", "-p", str(client), "-iTCP", "-sTCP:ESTABLISHED", "-Fn", "-P"],
                          capture_output=True, text=True, timeout=10).stdout
     for line in out.splitlines():
         match = re.match(r"n127\.0\.0\.1:\d+->127\.0\.0\.1:(\d+)$", line)
         if not match:
             continue
-        listener = subprocess.run(["lsof", "-t", f"-iTCP:{match.group(1)}", "-sTCP:LISTEN"],
+        listener = subprocess.run(["lsof", "-n", "-t", f"-iTCP:{match.group(1)}", "-sTCP:LISTEN"],
                                   capture_output=True, text=True, timeout=10).stdout.split()
         if listener and listener[0].isdigit() and int(listener[0]) != client:
             return int(listener[0])
