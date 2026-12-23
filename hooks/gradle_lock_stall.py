@@ -2,7 +2,8 @@
 
 tick: picks the build's gradle client (the daemon cancels the build, the lock holder exits, the lock frees).
 post-kill: when a killed process belonged to a holder's build and the holder still holds the lock, picks the
-holder and its remaining descendants. Lock files are never removed.
+holder and its remaining descendants. A killed Kotlin compile daemon does not count: the build goes on without it.
+Lock files are never removed.
 """
 import json
 import os
@@ -16,6 +17,7 @@ from typing import Dict, List, Optional, Set
 
 DEFAULT_LOCK = "/tmp/app-gradle.lock"
 _CLIENT_MARKERS = ("org.gradle.wrapper.GradleWrapperMain", "org.gradle.launcher.GradleMain")
+_COMPILE_DAEMON_MARKER = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"
 _STATE_FILE = "gradle-lock-stall.json"
 
 
@@ -163,7 +165,9 @@ def tick(settings: dict, state: dict, procs: Dict[int, Proc], now: float, find_d
             prev = state.get(key)
             active = prev is None or cpu - prev["cpu"] >= active_cpu
             entry = {"cpu": cpu, "last_active": now if active else prev["last_active"],
-                     "holder": h.holder, "build": h.build, "lock": lock}
+                     "holder": h.holder, "build": h.build, "lock": lock,
+                     "compile_daemons": [pid for pid in h.build
+                                         if pid in procs and _COMPILE_DAEMON_MARKER in procs[pid].command]}
             seen[key] = entry
             idle = now - entry["last_active"]
             orphan = holder.ppid == 1
@@ -182,7 +186,8 @@ def tick(settings: dict, state: dict, procs: Dict[int, Proc], now: float, find_d
 def post_kill(settings: dict, state: dict, killed: List[dict], wait_seconds: float,
               take_snapshot=snapshot, sleep=time.sleep) -> List[dict]:
     killed_pids = {int(k["pid"]) for k in killed}
-    affected = {e["holder"]: e for e in state.values() if killed_pids & set(e["build"])}
+    affected = {e["holder"]: e for e in state.values()
+                if killed_pids & (set(e["build"]) - set(e.get("compile_daemons", [])))}
     if not affected:
         return []
     deadline = time.monotonic() + wait_seconds

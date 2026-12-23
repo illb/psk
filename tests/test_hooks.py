@@ -190,6 +190,19 @@ class GradleLockStallTests(unittest.TestCase):
                                       take_snapshot=lambda: remaining, sleep=lambda s: None)
         self.assertEqual(sorted(t["pid"] for t in targets), [100, 101])
 
+    def test_post_kill_keeps_the_build_when_only_its_kotlin_compile_daemon_was_killed(self):
+        procs = self.procs(0.0)
+        procs[202] = proc(202, 200, "java -cp k.jar org.jetbrains.kotlin.daemon.KotlinCompileDaemon", cpu=9.0)
+        state = {}
+        with patch.object(stall, "lock_fds", return_value={100}):
+            stall.tick(self.SETTINGS, state, procs, 0.0, find_daemon=lambda c: 200)
+            entry = next(iter(state.values()))
+            self.assertEqual(entry["cpu"], 14.0)
+            post = lambda pids: stall.post_kill(self.SETTINGS, state, [{"pid": p} for p in pids], 0,
+                                                take_snapshot=lambda: procs, sleep=lambda s: None)
+            self.assertEqual(post([202]), [])
+            self.assertEqual(sorted(t["pid"] for t in post([202, 200])), [100, 101])
+
     def test_post_kill_ignores_unrelated_or_released_holders(self):
         state = {"k": {"holder": 100, "build": [101], "lock": self.LOCK, "cpu": 0, "last_active": 0}}
         with patch.object(stall, "lock_fds", return_value=set()):
