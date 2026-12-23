@@ -43,6 +43,9 @@ uv run psk run
 2. Select processes to terminate by number (comma-separated or range, e.g., 1,3,5 or 1-5)
 3. Confirm and terminate processes
 
+Apps listed in `~/.config/psk/config.json` (`{"excludes": ["Slack", "Cursor"]}`, path override `PSK_CONFIG`)
+are hidden from the selection list. `psk run --excludes "A,B"` replaces that list for one run.
+
 ## Bulk kill by category (`psk kill`)
 
 Terminate whole classes of processes at once instead of picking them one by
@@ -98,7 +101,7 @@ before termination unless `--yes` is explicitly passed.
 ## Cleanup daemon (`psk daemon`)
 
 Run a periodic background cleanup so leaks never accumulate. Installed as a
-macOS LaunchAgent (`com.example.psk-daemon`), it runs
+macOS LaunchAgent (`$PSK_LABEL` (e.g. `com.example.psk-daemon`)), it runs
 `zombie,lsp,lsp-oversize,orphan-tail,gradle-idle,gradle-stuck,kotlin-idle,scratchpad-orphan` every 30 minutes and at login/boot. The snapshot-based
 `gradle`, `codex`, and `claude` are intentionally excluded from daemon termination by default. The
 daemon may report clearly stale AI candidates in the log, but cleanup stays
@@ -106,11 +109,11 @@ manual via `psk stale-ai` so the user can confirm first.
 
 ```bash
 # install + load (runs at boot thereafter), and stop + remove:
-./deploy/install-daemon.sh
-./deploy/uninstall-daemon.sh
+PSK_LABEL=com.example.psk-daemon ./deploy/install-daemon.sh
+PSK_LABEL=com.example.psk-daemon ./deploy/uninstall-daemon.sh
 
 # status and recent cycles:
-launchctl list | grep com.example.psk-daemon
+launchctl list | grep "$PSK_LABEL"
 tail -n 20 ~/Library/Logs/psk-daemon.log
 
 # run standalone (no launchd):
@@ -135,7 +138,7 @@ itself and its ancestors, other users' processes and `claude`/`codex`/`tmux`/`la
 sends SIGTERM → SIGKILL and writes `hook-target`/`signal`/`observed` audit records.
 `--hooks ''` disables hooks.
 
-`hooks/gradle_lock_stall.py` frees the shared Gradle lock (`/tmp/app-gradle.lock`)
+`hooks/gradle_lock_stall.py` frees the shared Gradle lock (`/tmp/<project>-gradle.lock`)
 when the holding build stopped making progress while others wait:
 
 - tick: the holder's build (gradle client, its daemon found over the client's TCP connection,
@@ -147,8 +150,8 @@ when the holding build stopped making progress while others wait:
   build and the holder still holds the lock `release-wait-seconds` later → the holder and its
   remaining descendants are killed. Lock files are never removed.
 
-`hooks/lock_deadlock.py` finds shared build locks (`/tmp/app-gradle.lock`,
-`/tmp/docker-build.lock`) waiting on each other: a holder's tree waits for a lock whose
+`hooks/lock_deadlock.py` finds shared build locks (`/tmp/<project>-gradle.lock`,
+`/tmp/<docker-build>.lock`) waiting on each other: a holder's tree waits for a lock whose
 holder's tree waits, around the cycle, for the first lock (a nested `lockf` on the held lock is a
 cycle of one).
 
@@ -182,20 +185,20 @@ Hooks may also print `"notices": [{…}]`; psk audits each as `hook-notice`.
 
 ```json
 {"hooks": [{"name": "gradle-lock-stall",
-  "command": ["~/src/psk/.venv/bin/python", "-I",
-              "~/src/psk/hooks/gradle_lock_stall.py"],
+  "command": ["<psk>/.venv/bin/python", "-I",
+              "<psk>/hooks/gradle_lock_stall.py"],
   "interval-seconds": 120, "timeout-seconds": 60,
-  "settings": {"locks": ["/tmp/app-gradle.lock"], "idle-minutes": 10,
+  "settings": {"locks": ["/tmp/<project>-gradle.lock"], "idle-minutes": 10,
                "max-hold-minutes": 30, "active-cpu-seconds": 2, "release-wait-seconds": 15}},
            {"name": "lock-deadlock",
-  "command": ["~/src/psk/.venv/bin/python", "-I",
-              "~/src/psk/hooks/lock_deadlock.py"],
+  "command": ["<psk>/.venv/bin/python", "-I",
+              "<psk>/hooks/lock_deadlock.py"],
   "interval-seconds": 120,
-  "settings": {"locks": ["/tmp/app-gradle.lock", "/tmp/docker-build.lock"],
+  "settings": {"locks": ["/tmp/<project>-gradle.lock", "/tmp/<docker-build>.lock"],
                "deadlock-action": "notify"}},
            {"name": "memory-pressure",
-  "command": ["~/src/psk/.venv/bin/python", "-I",
-              "~/src/psk/hooks/memory_pressure.py"],
+  "command": ["<psk>/.venv/bin/python", "-I",
+              "<psk>/hooks/memory_pressure.py"],
   "interval-seconds": 60,
   "settings": {"action": "kill", "warn": {"free-percent": 20, "swap-gb": 16},
                "critical": {"free-percent": 10, "swap-gb": 32}}}]}

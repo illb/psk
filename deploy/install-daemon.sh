@@ -3,14 +3,13 @@
 # Install and load the psk cleanup daemon as a macOS LaunchAgent.
 # Runs at login/boot and every --interval seconds thereafter.
 #
-# Follows the usual LaunchAgent pattern: invoke the project's
-# venv entrypoint directly so the agent does not depend on uv/mise being on
-# PATH under launchd.
+# Invokes the project's venv entrypoint directly so the agent does not depend
+# on uv/mise being on PATH under launchd. PSK_LABEL (launchd label) is required.
 #
 set -euo pipefail
 
-LABEL="com.example.psk-daemon"
-PSK_DIR="$HOME/src/psk"
+LABEL="${PSK_LABEL:?set PSK_LABEL to the launchd label (e.g. com.example.psk-daemon)}"
+PSK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PSK_BIN="$PSK_DIR/.venv/bin/psk"
 LOG_DIR="$HOME/Library/Logs"
 LOG="$LOG_DIR/psk-daemon.log"

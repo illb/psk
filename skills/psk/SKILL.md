@@ -54,28 +54,28 @@ and asks before terminating unless the user explicitly approved `--yes`.
 
 ## Cleanup daemon
 
-A LaunchAgent (`com.example.psk-daemon`) runs the verified cleanup set (`zombie,lsp,lsp-oversize,orphan-tail,gradle-idle,gradle-stuck,kotlin-idle,scratchpad-orphan`)
+A LaunchAgent (`$PSK_LABEL` (e.g. `com.example.psk-daemon`)) runs the verified cleanup set (`zombie,lsp,lsp-oversize,orphan-tail,gradle-idle,gradle-stuck,kotlin-idle,scratchpad-orphan`)
 every 30 minutes and at login/boot. Snapshot `gradle` is manual-only because active builds can
 briefly look idle while tasks hand off between daemon JVMs; `gradle-idle` instead needs 1h without
 build-level CPU growth between observations (state: `~/.local/state/psk/idle.json`).
 
 ```bash
-launchctl list | grep com.example.psk-daemon          # is it loaded? (status 0 = ok)
+launchctl list | grep "$PSK_LABEL"          # is it loaded? (status 0 = ok)
 tail -n 20 ~/Library/Logs/psk-daemon.log           # recent cleanup cycles
 
 # install / start (idempotent) and stop / remove:
-~/src/psk/deploy/install-daemon.sh
-~/src/psk/deploy/uninstall-daemon.sh
+PSK_LABEL=<label> <psk>/deploy/install-daemon.sh
+PSK_LABEL=<label> <psk>/deploy/uninstall-daemon.sh
 ```
 
 Policy hooks (`~/.config/psk/hooks.json`) run on their own interval and after kills.
 `gradle-lock-stall` (every 2 min) kills the gradle client of a build that holds
-`/tmp/app-gradle.lock` with no build CPU for 10m while others wait and the holder is
+`/tmp/<project>-gradle.lock` with no build CPU for 10m while others wait and the holder is
 orphaned or 30m+ old; after any kill it also frees a lock still held by a killed build's holder.
 `lock-deadlock` (every 2 min) confirms Gradle/docker locks waiting on each other (two ticks),
 audits a `hook-notice` and posts a macOS notification with both owners; it kills nothing by
 default — the user runs the printed
-`~/src/psk/.venv/bin/python -I ~/src/psk/hooks/lock_deadlock.py resolve <id>`,
+`<psk>/.venv/bin/python -I <psk>/hooks/lock_deadlock.py resolve <id>`,
 which re-detects and kills only the one waiter in the busier lock's tree.
 `memory-pressure` (every 1 min) records free %, swap and the kernel pressure level in
 `~/.local/state/psk/memory-pressure.json`; a warn/critical level held two ticks posts a macOS

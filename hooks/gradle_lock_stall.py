@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Set
 
-DEFAULT_LOCK = "/tmp/app-gradle.lock"
 _CLIENT_MARKERS = ("org.gradle.wrapper.GradleWrapperMain", "org.gradle.launcher.GradleMain")
 _COMPILE_DAEMON_MARKER = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"
 _STATE_FILE = "gradle-lock-stall.json"
@@ -157,7 +156,7 @@ def tick(settings: dict, state: dict, procs: Dict[int, Proc], now: float, find_d
     max_hold_seconds = float(settings.get("max-hold-minutes", 30)) * 60
     active_cpu = float(settings.get("active-cpu-seconds", 2.0))
     seen, targets = {}, []
-    for lock in settings.get("locks", [DEFAULT_LOCK]):
+    for lock in settings.get("locks", []):
         for h in holdings(lock, procs, find_daemon):
             holder = procs[h.holder]
             key = f"{lock}|{h.holder}|{int((now - holder.etime) // 10)}"

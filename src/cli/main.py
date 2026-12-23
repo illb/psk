@@ -16,6 +16,7 @@ from ..process_killer.daemon import (
     DEFAULT_CATEGORIES,
 )
 from ..process_killer.hooks import DEFAULT_HOOKS_PATH
+from ..process_killer.user_config import load_excludes
 
 app = typer.Typer(
     name="psk",
@@ -32,9 +33,10 @@ def run_process_killer(
     name: Optional[str] = None
 ):
     """Process killer execution logic"""
-    exclude_list = []
-    if excludes:
-        exclude_list = [exclude_name.strip() for exclude_name in excludes.split(',')]
+    if excludes is None:
+        exclude_list = load_excludes()
+    else:
+        exclude_list = [exclude_name.strip() for exclude_name in excludes.split(',') if exclude_name.strip()]
 
     killer = ProcessKiller(exclude_list=exclude_list, name_filter=name)
     killer.run(sort_by=by)
@@ -145,10 +147,11 @@ def run(
         help="Process sorting method: general, memory, cpu, uptime, zombie"
     ),
     excludes: Optional[str] = typer.Option(
-        "Google Chrome,Slack,Cursor",
+        None,
         "--excludes",
         "-e",
-        help="Process names to exclude (comma-separated, e.g., 'Cursor,Google Chrome')"
+        help="Process names to exclude (comma-separated, e.g., 'Cursor,Google Chrome'). "
+             "Default: `excludes` in ~/.config/psk/config.json (PSK_CONFIG)."
     ),
     name: Optional[str] = typer.Option(
         None,

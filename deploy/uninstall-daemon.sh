@@ -4,7 +4,7 @@
 #
 set -euo pipefail
 
-LABEL="com.example.psk-daemon"
+LABEL="${PSK_LABEL:?set PSK_LABEL to the launchd label (e.g. com.example.psk-daemon)}"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 
 if [ -f "$PLIST" ]; then

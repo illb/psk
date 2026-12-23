@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gradle_lock_stall import (  # noqa: E402
     Proc, _children, _descendants, _live, _load, _save, lock_fds, snapshot)
 
-DEFAULT_LOCKS = ["/tmp/app-gradle.lock", "/tmp/docker-build.lock"]
 HOOK_NAME = "lock-deadlock"
 _STATE_FILE = "lock-deadlock.json"
 _OWNER_EXECUTABLES = {"claude", "codex"}
@@ -178,7 +177,7 @@ def tick(settings: dict, state: dict, procs: Dict[int, Proc], fds_of=lock_fds, p
          notify=_notify_macos, start_of=started) -> dict:
     action = settings.get("deadlock-action", "notify")
     current, targets, notices = {}, [], []
-    for cycle in detect(settings.get("locks", DEFAULT_LOCKS), procs, fds_of, start_of):
+    for cycle in detect(settings.get("locks", []), procs, fds_of, start_of):
         prev = state.get(cycle.id)
         entry = {"seen": (prev or {}).get("seen", 0) + 1, "notified": (prev or {}).get("notified", False),
                  "victim": cycle.victim}
@@ -250,7 +249,10 @@ def main(argv: Optional[List[str]] = None) -> int:
         parser.add_argument("--hooks", default="~/.config/psk/hooks.json")
         parser.add_argument("--log", default="~/Library/Logs/psk-daemon.log")
         args = parser.parse_args(argv[1:])
-        locks = args.locks or _configured_settings(args.hooks).get("locks", DEFAULT_LOCKS)
+        locks = args.locks or _configured_settings(args.hooks).get("locks", [])
+        if not locks:
+            print("no lock paths — pass --locks or set lock-deadlock settings.locks in hooks.json", file=sys.stderr)
+            return 2
         return resolve(args.cycle_id, locks, args.log or None)
     payload = json.load(sys.stdin)
     if payload.get("event") != "tick":
