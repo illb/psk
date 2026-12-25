@@ -20,6 +20,7 @@ from typing import Callable, List, Optional
 from .claude_sessions import live_claude_session_ids
 from .footprint import footprint_kb
 from .gradle_build import app_children, current_build, daemon_log, workers_busy
+from . import orphan_trees
 from .models import ProcessInfo
 from .tail_output import disconnected_tail_identity
 
@@ -202,6 +203,56 @@ def _is_orphan_tail(proc: ProcessInfo) -> bool:
     return True
 
 
+def _cycle_token() -> int:
+    """A value that changes every cycle — so ps is called only once per cycle (30-second buckets)."""
+    return int(time.time() // 30)
+
+
+_PORTFORWARD = re.compile(r"port-forward")
+_TMUX_NEW = re.compile(r"\btmux\b.*\bnew-session\b")
+# The desktop app (ego lite) and tests share one binary, so app helpers are left out — only headless ones are picked.
+_BROWSER = re.compile(r"chrome-headless-shell|playwright.*headless")
+_BROWSER_SERVER = "browser-reuse-server"
+
+
+def _orphan_tree_member(proc: ProcessInfo, pattern: re.Pattern) -> bool:
+    """The supervisor revives its children, so take the whole tree — only when the root is PPID 1 and matches pattern."""
+    table = orphan_trees.snapshot(_cycle_token())
+    return orphan_trees.orphan_root(proc.pid, table, pattern) is not None
+
+
+def _is_orphan_portforward(proc: ProcessInfo) -> bool:
+    if _is_zombie(proc) or proc.etime_seconds < 86400:
+        return False
+    if not _orphan_tree_member(proc, _PORTFORWARD):
+        return False
+    table = orphan_trees.snapshot(_cycle_token())
+    root = orphan_trees.orphan_root(proc.pid, table, _PORTFORWARD)
+    ports = orphan_trees.ports_of(table.get(root, (0, ""))[1]) | orphan_trees.ports_of(proc.command or "")
+    return not orphan_trees.busy_ports(ports)
+
+
+def _is_tmux_leftover(proc: ProcessInfo) -> bool:
+    if _is_zombie(proc) or proc.ppid != "1" or proc.etime_seconds < 86400:
+        return False
+    if not _TMUX_NEW.search(proc.command or ""):
+        return False
+    named = re.search(r"-s\s+(\S+)", proc.command or "")
+    return bool(named) and named.group(1) not in orphan_trees.tmux_sessions()
+
+
+def _is_orphan_browser(proc: ProcessInfo) -> bool:
+    if _is_zombie(proc) or proc.etime_seconds < 1800:
+        return False
+    if not _BROWSER.search(proc.command or ""):
+        return False
+    table = orphan_trees.snapshot(_cycle_token())
+    if orphan_trees.served_by(_BROWSER_SERVER, proc.pid, table):
+        return False          # a live reuse server still holds it, so a test is using it
+    # The tree root must be a browser too. If the root is an app or a shell, that app is using it.
+    return orphan_trees.orphan_root(proc.pid, table, _BROWSER) is not None
+
+
 def is_gradle_daemon_jvm(proc: ProcessInfo) -> bool:
     if _is_zombie(proc):
         return False
@@ -329,6 +380,35 @@ CATEGORIES: List[KillCategory] = [
         strategy="terminate",
         matcher=_is_orphan_tail,
         reason=lambda proc: "PPID 1; stdout pipe has no peer and is at EOF",
+    ),
+    KillCategory(
+        key="portforward-orphan",
+        label="Orphaned k8s port-forwards",
+        description="Whole trees whose supervisor is PPID 1, older than a day, with no established "
+                    "connection on the ports they expose. The tree is taken together because the "
+                    "supervisor restarts a child that is killed alone.",
+        strategy="terminate",
+        matcher=_is_orphan_portforward,
+        reason=lambda proc: "PPID 1 tree; 1d+; no established connection on its ports",
+    ),
+    KillCategory(
+        key="tmux-leftover",
+        label="tmux starters whose session is gone",
+        description="PPID 1 `tmux new-session -s NAME` older than a day whose NAME is not in "
+                    "`tmux list-sessions`. Live sessions are never matched.",
+        strategy="terminate",
+        matcher=_is_tmux_leftover,
+        reason=lambda proc: "PPID 1; 1d+; its -s session is not listed",
+    ),
+    KillCategory(
+        key="browser-orphan",
+        label="Orphaned headless browser test processes",
+        description="chrome-headless-shell / ego helpers whose tree root is PPID 1 and that no live "
+                    "browser-reuse-server holds, idle-safe at 30m+. Running tests keep their server, "
+                    "so their browsers are protected.",
+        strategy="terminate",
+        matcher=_is_orphan_browser,
+        reason=lambda proc: "tree root is PPID 1; no live browser-reuse-server above it",
     ),
     KillCategory(
         key="lsp-oversize",
