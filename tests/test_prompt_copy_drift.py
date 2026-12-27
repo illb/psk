@@ -1,10 +1,11 @@
 """The standard selector copy in src/common must match the upstream library, so the upstream library's selector tests also cover it."""
 import ast
+import os
 import unittest
 from pathlib import Path
 
 COMMON = Path(__file__).resolve().parents[1] / "src" / "common"
-UPSTREAM = Path(__import__("os").environ.get("PSK_COMMON_UPSTREAM", "/nonexistent"))
+UPSTREAM = Path(os.environ.get("PSK_COMMON_UPSTREAM", "/nonexistent"))
 
 VERBATIM = [
     "selector/config.py", "selector/item.py", "selector/prompt.py", "selector/selector.py",

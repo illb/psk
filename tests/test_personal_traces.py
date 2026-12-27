@@ -1,5 +1,6 @@
 """The repository has no private traces (user name, machine name, personal work folders)."""
 
+import os
 import re
 import subprocess
 import unittest
@@ -7,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 # Private strings come from PSK_PRIVATE_TERMS (comma-separated) so this file itself holds none.
-TERMS = [t for t in __import__("os").environ.get("PSK_PRIVATE_TERMS", "").split(",") if t]
+TERMS = [t for t in os.environ.get("PSK_PRIVATE_TERMS", "").split(",") if t]
 ALLOW: dict[str, set[str]] = {}
 
 
