@@ -238,7 +238,12 @@ def _is_tmux_leftover(proc: ProcessInfo) -> bool:
     if not _TMUX_NEW.search(proc.command or ""):
         return False
     named = re.search(r"-s\s+(\S+)", proc.command or "")
-    return bool(named) and named.group(1) not in orphan_trees.tmux_sessions()
+    live = orphan_trees.live_tmux(_cycle_token())
+    if not named or live is None:
+        return False
+    # The server's command line keeps the name of its first session. That session may close while the server holds others.
+    servers, sessions = live
+    return proc.pid not in servers and named.group(1) not in sessions
 
 
 def _is_orphan_browser(proc: ProcessInfo) -> bool:
@@ -395,7 +400,7 @@ CATEGORIES: List[KillCategory] = [
         key="tmux-leftover",
         label="tmux starters whose session is gone",
         description="PPID 1 `tmux new-session -s NAME` older than a day whose NAME is not in "
-                    "`tmux list-sessions`. Live sessions are never matched.",
+                    "`tmux list-sessions`. A server that still answers is never matched.",
         strategy="terminate",
         matcher=_is_tmux_leftover,
         reason=lambda proc: "PPID 1; 1d+; its -s session is not listed",

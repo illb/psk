@@ -1,4 +1,5 @@
 """Ownerless trees — those in use and those of live sessions are not picked."""
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -53,9 +54,34 @@ class OrphanTrees(unittest.TestCase):
             self.assertFalse(_is_orphan_portforward(_proc(10, "1", PF, etime=3600)))
 
     def test_tmux_starter_is_taken_only_when_its_session_is_gone(self):
-        with patch.object(ot, "tmux_sessions", return_value={"live-session"}):
+        with patch.object(ot, "live_tmux", return_value=({99}, {"live-session"})):
             self.assertTrue(_is_tmux_leftover(_proc(30, "1", TABLE[30][1])))
             self.assertFalse(_is_tmux_leftover(_proc(31, "1", TABLE[31][1])))
+
+    def test_live_tmux_server_is_kept_after_its_first_session_is_closed(self):
+        with patch.object(ot, "live_tmux", return_value=({30}, {"other-session"})):
+            self.assertFalse(_is_tmux_leftover(_proc(30, "1", TABLE[30][1])))
+
+    def test_nothing_is_taken_when_tmux_cannot_be_read(self):
+        ot._cached_tmux.cache_clear()
+        self.addCleanup(ot._cached_tmux.cache_clear)
+        failed = subprocess.CompletedProcess([], 1, stdout="", stderr="no server running")
+        for broken in ({"side_effect": FileNotFoundError("tmux")}, {"return_value": failed},
+                       {"side_effect": subprocess.TimeoutExpired("tmux", 10)}):
+            ot._cached_tmux.cache_clear()
+            with patch.object(ot.subprocess, "run", **broken):
+                self.assertFalse(_is_tmux_leftover(_proc(30, "1", TABLE[30][1])))
+
+    def test_servers_on_other_sockets_are_live_too(self):
+        def run(argv, **_kw):
+            text = "31 work\n" if "-S" in argv else "30 a\n30 b c\n"
+            return subprocess.CompletedProcess(argv, 0, stdout=text, stderr="")
+
+        ot._cached_tmux.cache_clear()
+        self.addCleanup(ot._cached_tmux.cache_clear)
+        with patch.object(ot, "_tmux_sockets", return_value=["/tmp/tmux-1/x"]), \
+                patch.object(ot.subprocess, "run", side_effect=run):
+            self.assertEqual(ot.live_tmux(), ({30, 31}, {"a", "b c", "work"}))
 
     def test_browser_held_by_a_live_reuse_server_is_left_alone(self):
         self.assertFalse(_is_orphan_browser(_proc(41, "40", TABLE[41][1])))

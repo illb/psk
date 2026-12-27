@@ -9,10 +9,12 @@ Same idea as tail orphans (`tail_output.py`), but it looks at different things. 
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 from functools import lru_cache
-from typing import Dict, List, Optional, Set, Tuple
+from pathlib import Path
+from typing import Dict, FrozenSet, List, Optional, Set, Tuple
 
 _PORT = re.compile(r"\b(\d{4,5}):\d{4,5}\b")
 
@@ -76,12 +78,40 @@ def busy_ports(ports: Set[str]) -> Set[str]:
     return {p for p in ports if re.search(rf"\.{p}\s+\S+\s+ESTABLISHED", out)}
 
 
-def tmux_sessions() -> Set[str]:
-    out = subprocess.run(["tmux", "list-sessions", "-F", "#{session_name}"],
-                         capture_output=True, text=True, errors="replace")
-    if out.returncode != 0:
-        return set()
-    return {line.strip() for line in out.stdout.splitlines() if line.strip()}
+def _tmux_sockets() -> List[str]:
+    folder = Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}"
+    try:
+        return [str(p) for p in folder.iterdir() if p.is_socket()]
+    except OSError:
+        return []
+
+
+def _tmux_answers(*where: str) -> Optional[Dict[str, int]]:
+    """{session name: server pid} for that server. None if it does not answer."""
+    try:
+        out = subprocess.run(["tmux", *where, "list-sessions", "-F", "#{pid} #{session_name}"],
+                             capture_output=True, text=True, errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    rows = [line.split(" ", 1) for line in out.stdout.splitlines() if line.strip()]
+    if out.returncode != 0 or not rows or any(len(r) != 2 or not r[0].isdigit() for r in rows):
+        return None
+    return {name: int(pid) for pid, name in rows}
+
+
+@lru_cache(maxsize=1)
+def _cached_tmux(token: int) -> Optional[Tuple[FrozenSet[int], FrozenSet[str]]]:
+    main = _tmux_answers()
+    if main is None:
+        return None
+    others = [found for sock in _tmux_sockets() if (found := _tmux_answers("-S", sock))]
+    return (frozenset(pid for found in (main, *others) for pid in found.values()),
+            frozenset(name for found in (main, *others) for name in found))
+
+
+def live_tmux(token: int = 0) -> Optional[Tuple[FrozenSet[int], FrozenSet[str]]]:
+    """(pids, session names) of tmux servers that answer. None if the default server cannot be read — we do not know what is alive."""
+    return _cached_tmux(token)
 
 
 def served_by(name: str, pid: int, table: Dict[int, Tuple[int, str]]) -> bool:
