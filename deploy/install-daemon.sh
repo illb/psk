@@ -25,6 +25,14 @@ if [ ! -x "$PSK_BIN" ]; then
     exit 1
 fi
 
+# launchd gives a bare PATH. The collector calls ps/lsof/netstat (system dirs) and
+# tmux (tmux-leftover), which Homebrew installs outside them — add tmux's own dir.
+DAEMON_PATH="/usr/bin:/bin:/usr/sbin:/sbin"
+TMUX_BIN="$(command -v tmux || true)"
+if [ -n "$TMUX_BIN" ]; then
+    DAEMON_PATH="$(dirname "$TMUX_BIN"):$DAEMON_PATH"
+fi
+
 mkdir -p "$LOG_DIR" "$AGENTS_DIR"
 
 cat > "$PLIST" <<PLIST
@@ -51,11 +59,11 @@ cat > "$PLIST" <<PLIST
   <key>WorkingDirectory</key>
   <string>$PSK_DIR</string>
 
-  <!-- PATH needs /usr/bin:/bin for the 'ps' calls the collector makes. -->
+  <!-- PATH needs the system dirs for ps/lsof/netstat and tmux's dir for tmux-leftover. -->
   <key>EnvironmentVariables</key>
   <dict>
     <key>PATH</key>
-    <string>/usr/bin:/bin:/usr/sbin:/sbin</string>
+    <string>$DAEMON_PATH</string>
   </dict>
 
   <key>RunAtLoad</key>
